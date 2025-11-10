@@ -2,28 +2,49 @@ import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import {
   PageContainer,
   ProTable,
-  DrawerForm,
-  ProFormSelect,
-  ProFormText,
+  ModalForm,
+  ProFormTextArea,
 } from '@ant-design/pro-components';
-import { Button, message, Tag, Descriptions } from 'antd';
-import React, { useRef, useState } from 'react';
+import { message, Tag, Popconfirm } from 'antd';
+import React, { useRef, useState, useCallback } from 'react';
 import {
   getAppraisalList,
   updateAppraisalStatus,
+  followAppraisal,
+  updateAppraisalRemark,
 } from '@/services/car/api';
-import type { Appraisal, AppraisalStatusRequest } from '@/services/car/typings';
+import type { Appraisal } from '@/services/car/typings';
 
 const AppraisalList: React.FC = () => {
-  const actionRef = useRef<ActionType>();
-  const [drawerVisible, setDrawerVisible] = useState(false);
+  const actionRef = useRef<ActionType>(null);
+  const [remarkModalVisible, setRemarkModalVisible] = useState(false);
   const [currentRow, setCurrentRow] = useState<Appraisal | undefined>();
 
   const statusEnum = {
-    0: { text: '未跟进', status: 'Default' },
-    1: { text: '已跟进', status: 'Processing' },
-    2: { text: '已完成', status: 'Success' },
+    PENDING: { text: '未跟进', status: 'Default' },
+    FOLLOWING: { text: '已跟进', status: 'Processing' },
+    COMPLETED: { text: '已完成', status: 'Success' },
   };
+
+  const handleStatusUpdate = useCallback(async (record: Appraisal, newStatus: string) => {
+    try {
+      await updateAppraisalStatus(record.id, newStatus);
+      message.success('状态更新成功');
+      actionRef.current?.reload();
+    } catch (error) {
+      message.error('状态更新失败');
+    }
+  }, []);
+  
+  const handleFollow = useCallback(async (id: number) => {
+    try {
+      await followAppraisal(id);
+      message.success('跟进成功');
+      actionRef.current?.reload();
+    } catch (error) {
+      message.error('跟进失败');
+    }
+  }, []);
 
   const columns: ProColumns<Appraisal>[] = React.useMemo(() => [
     {
@@ -44,7 +65,7 @@ const AppraisalList: React.FC = () => {
     },
     {
       title: '意向品牌',
-      dataIndex: 'intendedBrand',
+      dataIndex: 'intentionBrand',
       search: false,
     },
     {
@@ -65,6 +86,7 @@ const AppraisalList: React.FC = () => {
       valueEnum: statusEnum,
       render: (_, record) => {
         const status = statusEnum[record.status as keyof typeof statusEnum];
+        if (!status) return '-';
         const colorMap = { Default: 'default', Processing: 'processing', Success: 'success' };
         return (
           <Tag color={colorMap[status.status as keyof typeof colorMap]}>
@@ -75,8 +97,25 @@ const AppraisalList: React.FC = () => {
     },
     {
       title: '跟进人',
-      dataIndex: 'followUpBy',
+      dataIndex: 'followerName',
       search: false,
+    },
+    {
+      title: '备注',
+      dataIndex: 'remark',
+      search: false,
+      ellipsis: true,
+      width: 150,
+      render: (_, record) => (
+        <a
+          onClick={() => {
+            setCurrentRow(record);
+            setRemarkModalVisible(true);
+          }}
+        >
+          {record.remark || '添加备注'}
+        </a>
+      ),
     },
     {
       title: '提交时间',
@@ -89,29 +128,38 @@ const AppraisalList: React.FC = () => {
       title: '操作',
       dataIndex: 'option',
       valueType: 'option',
-      width: 120,
-      render: (_, record) => [
-        <a
-          key="view"
-          onClick={() => {
-            setCurrentRow(record);
-            setDrawerVisible(true);
-          }}
-        >
-          查看详情
-        </a>,
-        <a
-          key="follow"
-          onClick={() => {
-            setCurrentRow(record);
-            setDrawerVisible(true);
-          }}
-        >
-          跟进
-        </a>,
-      ],
+      width: 150,
+      render: (_, record) => {
+        const actions = [];
+        
+        if (record.status === 'PENDING') {
+          actions.push(
+            <Popconfirm
+              key="follow"
+              title="确认开始跟进？"
+              onConfirm={() => handleFollow(record.id)}
+            >
+              <a>跟进</a>
+            </Popconfirm>
+          );
+        }
+        
+        if (record.status === 'FOLLOWING') {
+          actions.push(
+            <Popconfirm
+              key="complete"
+              title="确认完成跟进？"
+              onConfirm={() => handleStatusUpdate(record, 'COMPLETED')}
+            >
+              <a>完成</a>
+            </Popconfirm>
+          );
+        }
+        
+        return actions;
+      },
     },
-  ];
+  ], [handleStatusUpdate, handleFollow]);
 
   return (
     <PageContainer>
@@ -150,68 +198,42 @@ const AppraisalList: React.FC = () => {
         }}
       />
 
-      <DrawerForm<AppraisalStatusRequest>
-        key={currentRow?.id || 'new'}
-        title="估价详情与跟进"
-        width={600}
-        open={drawerVisible}
-        drawerProps={{
+      <ModalForm
+        title="编辑备注"
+        width={500}
+        open={remarkModalVisible}
+        modalProps={{
           destroyOnClose: true,
         }}
-        onOpenChange={(visible) => {
-          setDrawerVisible(visible);
-          if (!visible) {
-            setCurrentRow(undefined);
-          }
+        onOpenChange={setRemarkModalVisible}
+        initialValues={{
+          remark: currentRow?.remark || '',
         }}
-        initialValues={
-          currentRow
-            ? {
-                status: currentRow.status,
-                followUpBy: currentRow.followUpBy || '',
-              }
-            : {}
-        }
         onFinish={async (values) => {
           if (!currentRow) return false;
           try {
-            await updateAppraisalStatus(currentRow.id, values);
-            message.success('更新成功');
-            setDrawerVisible(false);
+            await updateAppraisalRemark(currentRow.id, values.remark);
+            message.success('备注更新成功');
+            setRemarkModalVisible(false);
             actionRef.current?.reload();
             return true;
           } catch (error) {
-            message.error('更新失败');
+            message.error('备注更新失败');
             return false;
           }
         }}
       >
-        <Descriptions column={1} bordered style={{ marginBottom: 24 }}>
-          <Descriptions.Item label="估价ID">{currentRow?.id}</Descriptions.Item>
-          <Descriptions.Item label="手机号">{currentRow?.phone}</Descriptions.Item>
-          <Descriptions.Item label="旧车品牌">{currentRow?.oldBrand || '-'}</Descriptions.Item>
-          <Descriptions.Item label="意向品牌">{currentRow?.intendedBrand || '-'}</Descriptions.Item>
-          <Descriptions.Item label="购入年份">{currentRow?.purchaseYear || '-'}</Descriptions.Item>
-          <Descriptions.Item label="所在地区">{currentRow?.region || '-'}</Descriptions.Item>
-          <Descriptions.Item label="提交时间">{currentRow?.createTime}</Descriptions.Item>
-        </Descriptions>
-
-        <ProFormSelect
-          name="status"
-          label="跟进状态"
-          rules={[{ required: true, message: '请选择状态' }]}
-          options={[
-            { label: '未跟进', value: 0 },
-            { label: '已跟进', value: 1 },
-            { label: '已完成', value: 2 },
-          ]}
+        <ProFormTextArea
+          name="remark"
+          label="备注内容"
+          placeholder="请输入备注信息"
+          fieldProps={{
+            rows: 4,
+            maxLength: 500,
+            showCount: true,
+          }}
         />
-        <ProFormText
-          name="followUpBy"
-          label="跟进人"
-          placeholder="请输入跟进人姓名"
-        />
-      </DrawerForm>
+      </ModalForm>
     </PageContainer>
   );
 };

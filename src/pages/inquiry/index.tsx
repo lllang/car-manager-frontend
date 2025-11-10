@@ -2,27 +2,41 @@ import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import {
   PageContainer,
   ProTable,
-  DrawerForm,
-  ProFormSelect,
+  ModalForm,
+  ProFormTextArea,
 } from '@ant-design/pro-components';
-import { message, Tag, Descriptions } from 'antd';
-import React, { useRef, useState } from 'react';
+import { message, Tag, Modal, Button, Space, Popconfirm } from 'antd';
+import { EyeOutlined } from '@ant-design/icons';
+import React, { useRef, useState, useCallback } from 'react';
 import {
   getInquiryList,
   updateInquiryStatus,
 } from '@/services/car/api';
-import type { Inquiry, InquiryStatusRequest } from '@/services/car/typings';
+import type { Inquiry, Vehicle } from '@/services/car/typings';
 
 const InquiryList: React.FC = () => {
-  const actionRef = useRef<ActionType>();
-  const [drawerVisible, setDrawerVisible] = useState(false);
+  const actionRef = useRef<ActionType>(null);
+  const [remarkModalVisible, setRemarkModalVisible] = useState(false);
+  const [vehicleModalVisible, setVehicleModalVisible] = useState(false);
   const [currentRow, setCurrentRow] = useState<Inquiry | undefined>();
+  const [currentVehicle, setCurrentVehicle] = useState<Vehicle | undefined>();
 
   const statusEnum = {
-    0: { text: '未处理', status: 'Default' },
-    1: { text: '已联系', status: 'Processing' },
-    2: { text: '已完成', status: 'Success' },
+    PENDING: { text: '未处理', status: 'Default' },
+    CONTACTED: { text: '已联系', status: 'Processing' },
+    COMPLETED: { text: '已完成', status: 'Success' },
   };
+
+  const handleStatusUpdate = useCallback(async (record: Inquiry, newStatus: string) => {
+    try {
+      await updateInquiryStatus(record.id, { status: newStatus });
+      message.success('状态更新成功');
+      actionRef.current?.reload();
+    } catch (error) {
+      message.error('状态更新失败');
+    }
+  }, []);
+
 
   const columns: ProColumns<Inquiry>[] = React.useMemo(() => [
     {
@@ -41,28 +55,53 @@ const InquiryList: React.FC = () => {
       dataIndex: 'vehicleInfo',
       search: false,
       render: (_, record) => {
-        if (record.vehicleInfo) {
-          return `${record.vehicleInfo.brandName || ''} ${record.vehicleInfo.model || ''}`;
-        }
-        return '-';
+        // 优先使用冗余字段
+        const brandName = record.brandName || record.vehicleInfo?.brandName || '';
+        const model = record.vehicleModel || record.vehicleInfo?.model || '';
+        const text = `${brandName} ${model}`.trim() || '-';
+        return (
+          <Space>
+            <span>{text}</span>
+            {(record.vehicleImage || record.vehiclePrice) && (
+              <Button
+                type="link"
+                size="small"
+                icon={<EyeOutlined />}
+                onClick={() => {
+                  // 使用冗余字段显示车辆信息
+                  setCurrentVehicle({
+                    brandName: record.brandName,
+                    model: record.vehicleModel,
+                    guidePrice: record.vehiclePrice,
+                    mainImage: record.vehicleImage,
+                  } as Vehicle);
+                  setVehicleModalVisible(true);
+                }}
+              >
+                查看
+              </Button>
+            )}
+          </Space>
+        );
       },
     },
     {
       title: '经销商',
-      dataIndex: 'dealer',
+      dataIndex: 'dealerName',
       search: false,
     },
     {
       title: '是否置换',
-      dataIndex: 'needTradeIn',
+      dataIndex: 'needExchange',
       valueType: 'select',
+      search: false,
       valueEnum: {
-        true: { text: '是', status: 'Success' },
-        false: { text: '否', status: 'Default' },
+        1: { text: '是', status: 'Success' },
+        0: { text: '否', status: 'Default' },
       },
       render: (_, record) => (
-        <Tag color={record.needTradeIn ? 'success' : 'default'}>
-          {record.needTradeIn ? '是' : '否'}
+        <Tag color={record.needExchange === 1 ? 'success' : 'default'}>
+          {record.needExchange === 1 ? '是' : '否'}
         </Tag>
       ),
     },
@@ -73,6 +112,7 @@ const InquiryList: React.FC = () => {
       valueEnum: statusEnum,
       render: (_, record) => {
         const status = statusEnum[record.status as keyof typeof statusEnum];
+        if (!status) return '-';
         const colorMap = { Default: 'default', Processing: 'processing', Success: 'success' };
         return (
           <Tag color={colorMap[status.status as keyof typeof colorMap]}>
@@ -80,6 +120,23 @@ const InquiryList: React.FC = () => {
           </Tag>
         );
       },
+    },
+    {
+      title: '备注',
+      dataIndex: 'remark',
+      search: false,
+      ellipsis: true,
+      width: 150,
+      render: (_, record) => (
+        <a
+          onClick={() => {
+            setCurrentRow(record);
+            setRemarkModalVisible(true);
+          }}
+        >
+          {record.remark || '添加备注'}
+        </a>
+      ),
     },
     {
       title: '提交时间',
@@ -92,29 +149,38 @@ const InquiryList: React.FC = () => {
       title: '操作',
       dataIndex: 'option',
       valueType: 'option',
-      width: 120,
-      render: (_, record) => [
-        <a
-          key="view"
-          onClick={() => {
-            setCurrentRow(record);
-            setDrawerVisible(true);
-          }}
-        >
-          查看详情
-        </a>,
-        <a
-          key="handle"
-          onClick={() => {
-            setCurrentRow(record);
-            setDrawerVisible(true);
-          }}
-        >
-          处理
-        </a>,
-      ],
+      width: 150,
+      render: (_, record) => {
+        const actions = [];
+        
+        if (record.status === 'PENDING') {
+          actions.push(
+            <Popconfirm
+              key="contact"
+              title="确认已联系客户？"
+              onConfirm={() => handleStatusUpdate(record, 'CONTACTED')}
+            >
+              <a>联系</a>
+            </Popconfirm>
+          );
+        }
+        
+        if (record.status === 'CONTACTED') {
+          actions.push(
+            <Popconfirm
+              key="complete"
+              title="确认完成处理？"
+              onConfirm={() => handleStatusUpdate(record, 'COMPLETED')}
+            >
+              <a>完成</a>
+            </Popconfirm>
+          );
+        }
+        
+        return actions;
+      },
     },
-  ], []);
+  ], [handleStatusUpdate]);
 
   return (
     <PageContainer>
@@ -153,67 +219,72 @@ const InquiryList: React.FC = () => {
         }}
       />
 
-      <DrawerForm<InquiryStatusRequest>
-        key={currentRow?.id || 'new'}
-        title="询价详情与处理"
-        width={600}
-        open={drawerVisible}
-        drawerProps={{
+      <ModalForm
+        title="编辑备注"
+        width={500}
+        open={remarkModalVisible}
+        modalProps={{
           destroyOnClose: true,
         }}
-        onOpenChange={(visible) => {
-          setDrawerVisible(visible);
-          if (!visible) {
-            setCurrentRow(undefined);
-          }
+        onOpenChange={setRemarkModalVisible}
+        initialValues={{
+          remark: currentRow?.remark || '',
         }}
-        initialValues={
-          currentRow
-            ? {
-                status: currentRow.status,
-              }
-            : {}
-        }
         onFinish={async (values) => {
           if (!currentRow) return false;
           try {
-            await updateInquiryStatus(currentRow.id, values);
-            message.success('更新成功');
-            setDrawerVisible(false);
+            await updateInquiryStatus(currentRow.id, { 
+              status: currentRow.status,
+              remark: values.remark 
+            });
+            message.success('备注更新成功');
+            setRemarkModalVisible(false);
             actionRef.current?.reload();
             return true;
           } catch (error) {
-            message.error('更新失败');
+            message.error('备注更新失败');
             return false;
           }
         }}
       >
-        <Descriptions column={1} bordered style={{ marginBottom: 24 }}>
-          <Descriptions.Item label="询价ID">{currentRow?.id}</Descriptions.Item>
-          <Descriptions.Item label="手机号">{currentRow?.phone}</Descriptions.Item>
-          <Descriptions.Item label="品牌/车型">
-            {currentRow?.vehicleInfo 
-              ? `${currentRow.vehicleInfo.brandName || ''} ${currentRow.vehicleInfo.model || ''}` 
-              : '-'}
-          </Descriptions.Item>
-          <Descriptions.Item label="经销商">{currentRow?.dealer || '-'}</Descriptions.Item>
-          <Descriptions.Item label="是否需要置换">
-            {currentRow?.needTradeIn ? '是' : '否'}
-          </Descriptions.Item>
-          <Descriptions.Item label="提交时间">{currentRow?.createTime}</Descriptions.Item>
-        </Descriptions>
-
-        <ProFormSelect
-          name="status"
-          label="处理状态"
-          rules={[{ required: true, message: '请选择状态' }]}
-          options={[
-            { label: '未处理', value: 0 },
-            { label: '已联系', value: 1 },
-            { label: '已完成', value: 2 },
-          ]}
+        <ProFormTextArea
+          name="remark"
+          label="备注内容"
+          placeholder="请输入备注信息"
+          fieldProps={{
+            rows: 4,
+            maxLength: 500,
+            showCount: true,
+          }}
         />
-      </DrawerForm>
+      </ModalForm>
+
+      <Modal
+        title="车辆详情"
+        open={vehicleModalVisible}
+        onCancel={() => setVehicleModalVisible(false)}
+        footer={null}
+        width={700}
+      >
+        {currentVehicle && (
+          <div>
+            <div style={{ marginBottom: 16 }}>
+              {currentVehicle.mainImage && (
+                <img 
+                  src={currentVehicle.mainImage} 
+                  alt={currentVehicle.model}
+                  style={{ width: '100%', maxHeight: 300, objectFit: 'cover', borderRadius: 8 }}
+                />
+              )}
+            </div>
+            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+              <div><strong>品牌：</strong>{currentVehicle.brandName || '-'}</div>
+              <div><strong>车型：</strong>{currentVehicle.model || '-'}</div>
+              <div><strong>指导价：</strong>{currentVehicle.guidePrice || '-'}</div>
+            </Space>
+          </div>
+        )}
+      </Modal>
     </PageContainer>
   );
 };

@@ -42,7 +42,7 @@ export default [
   },
   {
     name: 'appraisal',
-    icon: 'file-text',
+    icon: 'profile',
     path: '/appraisal',
     component: './appraisal',
   },

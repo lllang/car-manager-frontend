@@ -153,6 +153,28 @@ export async function setVehicleFeatured(id: number, featured: boolean) {
   });
 }
 
+/** 获取车辆图片列表 */
+export async function getVehicleImages(id: number) {
+  return request<Result<VehicleImage[]>>(`/api/admin/vehicle/${id}/images`, {
+    method: 'GET',
+  });
+}
+
+/** 保存车辆图片 */
+export async function saveVehicleImages(id: number, imageUrls: string[]) {
+  return request<Result<void>>(`/api/admin/vehicle/${id}/images`, {
+    method: 'POST',
+    data: imageUrls,
+  });
+}
+
+/** 删除车辆图片 */
+export async function deleteVehicleImage(vehicleId: number, imageId: number) {
+  return request<Result<void>>(`/api/admin/vehicle/${vehicleId}/images/${imageId}`, {
+    method: 'DELETE',
+  });
+}
+
 // ==================== 旧车估价管理 ====================
 
 /** 估价列表 */
@@ -170,11 +192,27 @@ export async function getAppraisalDetail(id: number) {
   });
 }
 
+/** 跟进估价（开始跟进） */
+export async function followAppraisal(id: number, remark?: string) {
+  return request<Result<void>>(`/api/admin/appraisal/${id}/follow`, {
+    method: 'PUT',
+    params: { remark },
+  });
+}
+
 /** 更新估价状态 */
-export async function updateAppraisalStatus(id: number, data: AppraisalStatusRequest) {
+export async function updateAppraisalStatus(id: number, status: string) {
   return request<Result<void>>(`/api/admin/appraisal/${id}/status`, {
     method: 'PUT',
-    data,
+    params: { status },
+  });
+}
+
+/** 更新估价备注 */
+export async function updateAppraisalRemark(id: number, remark?: string) {
+  return request<Result<void>>(`/api/admin/appraisal/${id}/remark`, {
+    method: 'PUT',
+    params: { remark },
   });
 }
 
@@ -195,11 +233,11 @@ export async function getInquiryDetail(id: number) {
   });
 }
 
-/** 更新询价状态 */
+/** 更新询价状态和备注 */
 export async function updateInquiryStatus(id: number, data: InquiryStatusRequest) {
-  return request<Result<void>>(`/api/admin/inquiry/${id}/status`, {
+  return request<Result<void>>(`/api/admin/inquiry/${id}`, {
     method: 'PUT',
-    data,
+    params: data,
   });
 }
 
@@ -323,6 +361,44 @@ export async function getAccountList(params: PageParams) {
   return request<Result<PageResult<Admin>>>('/api/admin/account/list', {
     method: 'GET',
     params,
+  });
+}
+
+/** 创建管理员账号 */
+export async function createAccount(data: AdminAccountRequest) {
+  return request<Result<void>>('/api/admin/account', {
+    method: 'POST',
+    data,
+  });
+}
+
+/** 更新管理员账号 */
+export async function updateAccount(id: number, data: AdminAccountRequest) {
+  return request<Result<void>>(`/api/admin/account/${id}`, {
+    method: 'PUT',
+    data,
+  });
+}
+
+/** 删除管理员账号 */
+export async function deleteAccount(id: number) {
+  return request<Result<void>>(`/api/admin/account/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+/** 更新管理员状态 */
+export async function updateAccountStatus(id: number, status: number) {
+  return request<Result<void>>(`/api/admin/account/${id}/status`, {
+    method: 'PUT',
+    params: { status },
+  });
+}
+
+/** 重置管理员密码 */
+export async function resetAccountPassword(id: number) {
+  return request<Result<void>>(`/api/admin/account/${id}/reset-password`, {
+    method: 'PUT',
   });
 }
 

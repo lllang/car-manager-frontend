@@ -11,8 +11,9 @@ import {
   ProFormDigit,
   ProFormUploadButton,
 } from '@ant-design/pro-components';
-import { Button, message, Popconfirm, Tag } from 'antd';
+import { Button, message, Popconfirm, Tag, Image } from 'antd';
 import React, { useRef, useState } from 'react';
+import { getImageUrl } from '@/utils/image';
 import {
   getActivityList,
   createActivity,
@@ -44,6 +45,27 @@ const ActivityList: React.FC = () => {
       title: '活动名称',
       dataIndex: 'name',
       ellipsis: true,
+    },
+    {
+      title: '活动图片',
+      dataIndex: 'image',
+      search: false,
+      width: 100,
+      render: (_, record) => {
+        if (!record.image) return '-';
+        return (
+          <Image
+            src={getImageUrl(record.image)}
+            alt="活动图片"
+            width={60}
+            height={60}
+            style={{ objectFit: 'cover', borderRadius: 4 }}
+            preview={{
+              src: getImageUrl(record.image),
+            }}
+          />
+        );
+      },
     },
     {
       title: '活动类型',
@@ -236,7 +258,7 @@ const ActivityList: React.FC = () => {
                         uid: '-1',
                         name: 'image.png',
                         status: 'done',
-                        url: currentRow.image,
+                        url: getImageUrl(currentRow.image),
                       },
                     ]
                   : undefined,

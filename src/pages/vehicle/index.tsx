@@ -11,8 +11,9 @@ import {
   ProFormTextArea,
   ProFormUploadButton,
 } from '@ant-design/pro-components';
-import { Button, message, Popconfirm, Tag } from 'antd';
+import { Button, message, Popconfirm, Tag, Image } from 'antd';
 import React, { useRef, useState, useEffect } from 'react';
+import { getImageUrl } from '@/utils/image';
 import {
   getVehicleList,
   createVehicle,
@@ -22,14 +23,17 @@ import {
   setVehicleFeatured,
   getBrandList,
   uploadFile,
+  getVehicleImages,
+  saveVehicleImages,
 } from '@/services/car/api';
-import type { Vehicle, VehicleRequest, Brand } from '@/services/car/typings';
+import type { Vehicle, VehicleRequest, Brand, VehicleImage } from '@/services/car/typings';
 
 const VehicleList: React.FC = () => {
   const actionRef = useRef<ActionType>();
   const [modalVisible, setModalVisible] = useState(false);
   const [currentRow, setCurrentRow] = useState<Vehicle | undefined>();
   const [brands, setBrands] = useState<Brand[]>([]);
+  const [vehicleImages, setVehicleImages] = useState<VehicleImage[]>([]);
 
   // 加载品牌列表
   useEffect(() => {
@@ -71,6 +75,27 @@ const VehicleList: React.FC = () => {
       title: '车型',
       dataIndex: 'model',
       ellipsis: true,
+    },
+    {
+      title: '车辆图片',
+      dataIndex: 'mainImage',
+      search: false,
+      width: 100,
+      render: (_, record) => {
+        if (!record.mainImage) return '-';
+        return (
+          <Image
+            src={getImageUrl(record.mainImage)}
+            alt="车辆图片"
+            width={60}
+            height={60}
+            style={{ objectFit: 'cover', borderRadius: 4 }}
+            preview={{
+              src: getImageUrl(record.mainImage),
+            }}
+          />
+        );
+      },
     },
     {
       title: '指导价',
@@ -125,8 +150,19 @@ const VehicleList: React.FC = () => {
       render: (_, record) => [
         <a
           key="edit"
-          onClick={() => {
+          onClick={async () => {
             setCurrentRow(record);
+            // 加载车辆图片
+            if (record.id) {
+              try {
+                const res = await getVehicleImages(record.id);
+                if (res.code === 200) {
+                  setVehicleImages(res.data);
+                }
+              } catch (error) {
+                console.error('加载车辆图片失败', error);
+              }
+            }
             setModalVisible(true);
           }}
         >
@@ -267,6 +303,7 @@ const VehicleList: React.FC = () => {
           setModalVisible(visible);
           if (!visible) {
             setCurrentRow(undefined);
+            setVehicleImages([]);
           }
         }}
         initialValues={
@@ -285,7 +322,7 @@ const VehicleList: React.FC = () => {
                         uid: '-1',
                         name: 'image.png',
                         status: 'done',
-                        url: currentRow.mainImage,
+                        url: getImageUrl(currentRow.mainImage),
                       },
                     ]
                   : undefined,
@@ -296,19 +333,37 @@ const VehicleList: React.FC = () => {
         }
         onFinish={async (values: any) => {
           try {
-            // 处理图片字段
+            // 处理主图字段
             let mainImageUrl = '';
             if (values.mainImage && Array.isArray(values.mainImage) && values.mainImage.length > 0) {
               const file = values.mainImage[0];
-              if (file.originFileObj) {
-                // 新上传的文件
-                const uploadRes = await uploadFile(file.originFileObj, 'vehicles/');
-                if (uploadRes.code === 200) {
-                  mainImageUrl = uploadRes.data.fileUrl;
-                }
+              if (file.response) {
+                // customRequest 上传成功的文件，response 就是 fileUrl
+                mainImageUrl = file.response;
               } else if (file.url) {
-                // 已存在的文件
-                mainImageUrl = file.url;
+                // 已存在的文件，从完整URL中提取相对路径
+                const urlParts = file.url.split('/files/');
+                if (urlParts.length > 1) {
+                  mainImageUrl = urlParts[1];
+                }
+              }
+            }
+            
+            // 处理其他图片
+            const otherImageUrls: string[] = [];
+            if (values.otherImages && Array.isArray(values.otherImages)) {
+              for (const file of values.otherImages) {
+                if (file.response) {
+                  // customRequest 上传成功的文件，response 就是 fileUrl（相对路径）
+                  otherImageUrls.push(file.response);
+                } else if (file.url) {
+                  // 已存在的文件（从详情加载来的）
+                  // 从完整URL中提取相对路径
+                  const urlParts = file.url.split('/files/');
+                  if (urlParts.length > 1) {
+                    otherImageUrls.push(urlParts[1]);
+                  }
+                }
               }
             }
             
@@ -321,14 +376,23 @@ const VehicleList: React.FC = () => {
             };
             delete requestData.featured;
             delete requestData.displayOrder;
+            delete requestData.otherImages;
             
+            let vehicleId = currentRow?.id;
             if (currentRow) {
               await updateVehicle(currentRow.id, requestData);
               message.success('更新成功');
             } else {
-              await createVehicle(requestData);
+              const res = await createVehicle(requestData);
+              vehicleId = res.data;
               message.success('创建成功');
             }
+            
+            // 保存车辆其他图片
+            if (vehicleId && otherImageUrls.length > 0) {
+              await saveVehicleImages(vehicleId, otherImageUrls);
+            }
+            
             setModalVisible(false);
             actionRef.current?.reload();
             return true;
@@ -386,23 +450,59 @@ const VehicleList: React.FC = () => {
           fieldProps={{
             name: 'file',
             listType: 'picture-card',
-            beforeUpload: async (file) => {
+            customRequest: async ({ file, onSuccess, onError }) => {
               try {
-                const response = await uploadFile(file, 'vehicles/');
+                const response = await uploadFile(file as File, 'vehicles/');
                 if (response.code === 200) {
                   message.success('图片上传成功');
-                  return response.data.accessUrl;
+                  // onSuccess 的第一个参数会被设置为 response 字段
+                  onSuccess?.(response.data.fileUrl);
                 } else {
                   message.error('上传失败');
-                  return false;
+                  onError?.(new Error('上传失败'));
                 }
               } catch (error) {
                 message.error('上传失败');
-                return false;
+                onError?.(error as Error);
               }
             },
           }}
           extra="支持jpg、png格式，大小不超过2MB"
+        />
+        <ProFormUploadButton
+          name="otherImages"
+          label="车辆其他图片"
+          max={9}
+          fieldProps={{
+            name: 'file',
+            listType: 'picture-card',
+            multiple: true,
+            defaultFileList: vehicleImages.map((img) => ({
+              uid: String(img.id),
+              name: img.imageUrl.split('/').pop() || '',
+              status: 'done',
+              url: getImageUrl(img.imageUrl),
+              thumbUrl: getImageUrl(img.imageUrl),
+              response: img.imageUrl, // 保存相对路径
+            })),
+            customRequest: async ({ file, onSuccess, onError }) => {
+              try {
+                const response = await uploadFile(file as File, 'vehicles/');
+                if (response.code === 200) {
+                  message.success('图片上传成功');
+                  // onSuccess 的第一个参数会被设置为 response 字段
+                  onSuccess?.(response.data.fileUrl);
+                } else {
+                  message.error('上传失败');
+                  onError?.(new Error('上传失败'));
+                }
+              } catch (error) {
+                message.error('上传失败');
+                onError?.(error as Error);
+              }
+            },
+          }}
+          extra="最多可上传9张图片，支持jpg、png格式"
         />
         <ProFormTextArea
           name="description"

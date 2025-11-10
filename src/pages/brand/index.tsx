@@ -7,8 +7,9 @@ import {
   ProFormText,
   ProFormUploadButton,
 } from '@ant-design/pro-components';
-import { Button, message, Popconfirm, Tag } from 'antd';
+import { Button, message, Popconfirm, Tag, Image } from 'antd';
 import React, { useRef, useState } from 'react';
+import { getImageUrl } from '@/utils/image';
 import {
   getBrandList,
   createBrand,
@@ -35,6 +36,27 @@ const BrandList: React.FC = () => {
       title: '品牌名称',
       dataIndex: 'name',
       ellipsis: true,
+    },
+    {
+      title: '品牌Logo',
+      dataIndex: 'logo',
+      search: false,
+      width: 100,
+      render: (_, record) => {
+        if (!record.logo) return '-';
+        return (
+          <Image
+            src={getImageUrl(record.logo)}
+            alt="品牌Logo"
+            width={60}
+            height={60}
+            style={{ objectFit: 'contain', borderRadius: 4 }}
+            preview={{
+              src: getImageUrl(record.logo),
+            }}
+          />
+        );
+      },
     },
     {
       title: '经销商名称',
@@ -217,7 +239,7 @@ const BrandList: React.FC = () => {
                         uid: '-1',
                         name: 'logo.png',
                         status: 'done',
-                        url: currentRow.logo,
+                        url: getImageUrl(currentRow.logo),
                       },
                     ]
                   : undefined,

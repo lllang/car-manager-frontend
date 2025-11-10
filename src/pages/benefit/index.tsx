@@ -10,8 +10,9 @@ import {
   ProFormDigit,
   ProFormUploadButton,
 } from '@ant-design/pro-components';
-import { Button, message, Popconfirm, Tag } from 'antd';
+import { Button, message, Popconfirm, Tag, Image } from 'antd';
 import React, { useRef, useState } from 'react';
+import { getImageUrl } from '@/utils/image';
 import {
   getBenefitList,
   createBenefit,
@@ -52,6 +53,27 @@ const BenefitList: React.FC = () => {
       title: '权益编码',
       dataIndex: 'code',
       search: false,
+    },
+    {
+      title: '权益图片',
+      dataIndex: 'image',
+      search: false,
+      width: 100,
+      render: (_, record) => {
+        if (!record.image) return '-';
+        return (
+          <Image
+            src={getImageUrl(record.image)}
+            alt="权益图片"
+            width={60}
+            height={60}
+            style={{ objectFit: 'cover', borderRadius: 4 }}
+            preview={{
+              src: getImageUrl(record.image),
+            }}
+          />
+        );
+      },
     },
     {
       title: '权益类型',
@@ -240,7 +262,7 @@ const BenefitList: React.FC = () => {
                         uid: '-1',
                         name: 'image.png',
                         status: 'done',
-                        url: currentRow.image,
+                        url: getImageUrl(currentRow.image),
                       },
                     ]
                   : undefined,

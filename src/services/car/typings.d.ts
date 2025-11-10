@@ -30,6 +30,16 @@ export type Admin = {
   updateTime: string;
 };
 
+// 管理员账号请求
+export type AdminAccountRequest = {
+  username: string;
+  password?: string;
+  realName: string;
+  phone?: string;
+  roleId: number;
+  status?: number;
+};
+
 // 登录请求
 export type LoginRequest = {
   username: string;
@@ -90,6 +100,15 @@ export type Vehicle = {
   images?: string[];
 };
 
+// 车辆图片
+export type VehicleImage = {
+  id: number;
+  vehicleId: number;
+  imageUrl: string;
+  sortOrder: number;
+  createTime: string;
+};
+
 // 车辆请求
 export type VehicleRequest = {
   brandId: number;
@@ -118,19 +137,23 @@ export type Appraisal = {
   userId?: number;
   phone: string;
   oldBrand?: string;
-  intendedBrand?: string;
+  intentionBrand?: string;
   purchaseYear?: string;
   region?: string;
-  status: number;
-  followUpBy?: string;
+  status: string;
+  followerId?: number;
+  followerName?: string;
+  followTime?: string;
+  remark?: string;
   createTime: string;
   updateTime: string;
 };
 
 // 估价状态更新请求
 export type AppraisalStatusRequest = {
-  status: number;
-  followUpBy?: string;
+  status: string;
+  followerName?: string;
+  remark?: string;
 };
 
 // 新车询价
@@ -138,10 +161,20 @@ export type Inquiry = {
   id: number;
   userId?: number;
   vehicleId?: number;
+  brandId?: number;
   phone: string;
-  needTradeIn: boolean;
-  dealer?: string;
-  status: number;
+  needExchange: number;  // 0-否, 1-是
+  dealerName?: string;
+  status: string;
+  remark?: string;
+  handlerId?: number;
+  handlerName?: string;
+  handleTime?: string;
+  // 车辆信息冗余字段
+  brandName?: string;
+  vehicleModel?: string;
+  vehiclePrice?: string;
+  vehicleImage?: string;
   createTime: string;
   updateTime: string;
   vehicleInfo?: {
@@ -152,7 +185,8 @@ export type Inquiry = {
 
 // 询价状态更新请求
 export type InquiryStatusRequest = {
-  status: number;
+  status: string;
+  remark?: string;
 };
 
 // 活动
